@@ -27,7 +27,7 @@ SOFTWARE.
  * 
  */
 
-import { PDFCONFIG } from './pdf-config.mjs';
+import { PDFCONFIG, set_webviewerloaded } from './pdf-config.mjs';
 import { initEditor, logPdfFields, getPdfViewer } from './pdf-editable.mjs';
 import { PDFSheetConfig } from './pdf-sheetconfig.mjs';
 import { PDFDataBrowser } from './pdf-databrowser.mjs';
@@ -105,6 +105,12 @@ export class PDFItemSheet extends foundry.applications.api.HandlebarsApplication
 		}
 		return context;
 	}
+
+  render(force = false, context = {}) {
+    // Ensure base pdf.js settings are enabled (in case no journal has been opened yet)
+    set_webviewerloaded();
+    super.render(force, context);
+  }
 
 	_onRender(context, options) {
 		initEditor(this.element.querySelector('iframe'), this.document.uuid);

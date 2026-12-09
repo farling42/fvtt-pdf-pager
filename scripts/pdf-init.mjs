@@ -71,7 +71,7 @@ export function initConfig() {
         scope: "world",
         type: Boolean,
         default: false,
-        config: false
+        config: true
     });
 
     param = PDFCONFIG.HIDE_EDITABLE_BG;

@@ -234,8 +234,12 @@ async function setFormFromDocument(pdfviewer, document, options = {}) {
 			value = foundry.utils.getProperty(flags, elem.name);
 		} else {
 			if (docfield instanceof Object && typeof docfield.getValue === 'function') {
+        try {
 				value = await docfield.getValue(document);
 				if (!docfield.setValue) elem.readOnly = true;
+        } catch (e) {
+          value = undefined;
+        }
 			} else if (typeof docfield === 'string') {
 				// Check for special accessor for items
 				if (docfield.startsWith('items[')) {

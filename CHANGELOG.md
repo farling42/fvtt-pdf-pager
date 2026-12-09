@@ -1,5 +1,9 @@
 # CHANGELOG
 
+## 14.4.0 - Annotations Reborn
+- Reinstate support for adding annotations to editable PDFs.
+  - Note that the HIGHLIGHT annotations are not saved.
+
 ## 14.3.0 - PDF Page Labels
 - Allow PDF page label to be used in anchors (the page labels are embedded data inside the PDF), examples:
   - `@UUID[JournalEntry.oLKOztEHBGREVp8D.JournalEntryPage.X16msWTp3wIENLMe#page=Copyright]{Page Labels}`

@@ -78,3 +78,39 @@ export const ScrollMode = {
     WRAPPED: 2,
     PAGE: 3,
 };
+
+// PDFjs: src/shared/ui_utils.js
+export const AnnotationEditorType = {
+  DISABLE: -1,
+  NONE: 0,
+  FREETEXT: 3,
+  HIGHLIGHT: 9,
+  STAMP: 13,
+  INK: 15,
+  POPUP: 16,
+  SIGNATURE: 101,
+  COMMENT: 102,
+};
+
+let webviewerloaded_set = false;
+
+export function set_webviewerloaded() {
+    if (webviewerloaded_set) return;
+
+    // Add to the window only ONCE!
+    // Even though it is triggered for every PDF page load.
+    window.document.addEventListener("webviewerloaded", event => {
+        webviewerloaded_set = true;
+        const AppOptions = event.detail.source.PDFViewerApplicationOptions;
+
+        const always_ignore = game.settings.get(PDFCONFIG.MODULE_NAME, PDFCONFIG.IGNORE_BOOKMARK_ZOOM);
+        const default_zoom = game.settings.get(PDFCONFIG.MODULE_NAME, PDFCONFIG.DEFAULT_ZOOM);
+        const ignore = always_ignore || (default_zoom && default_zoom !== 'none');
+
+        if (CONFIG.debug.pdfpager) console.debug(`Setting ignoreDestinationZoom=${ignore}`);
+        AppOptions.set("disablePreferences", true);
+        AppOptions.set("ignoreDestinationZoom", ignore);
+        if (game.settings.get(PDFCONFIG.MODULE_NAME, PDFCONFIG.EDITABLE_ANNOTATIONS))
+            AppOptions.set("annotationEditorMode", 0 /*AnnotationEditorType.NONE*/);
+    });
+}

@@ -21,7 +21,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 
-import { PDFCONFIG, ScrollMode, SpreadMode } from './pdf-config.mjs';
+import { PDFCONFIG, ScrollMode, SpreadMode, set_webviewerloaded } from './pdf-config.mjs';
 import { initEditor } from './pdf-editable.mjs';
 import { getPDFByCode, getPDFByName, initLinker } from './pdf-linker.mjs';
 import { setupAnnotations } from './pdf-annotations.mjs';
@@ -515,33 +515,15 @@ async function JournalEntrySheet_renderHeadings(pageNode, toc) {
     tocNode.insertAdjacentHTML("beforeend", html);
 }
 
-
-
 /**
  * my_journal_render reads the page=xxx anchor from the original link, and stores it temporarily for use by renderJournalPDFPageSheet later
  * Wraps JournalSheet#_render
  */
-let webviewerloaded_set = false;
+
 
 function JournalEntrySheet_renderPageViews(wrapper, context, options) {
 
-    if (!webviewerloaded_set) {
-        // Add to the window only ONCE!
-        // Even though it is triggered for every PDF page load.
-        webviewerloaded_set = true;
-
-        window.document.addEventListener("webviewerloaded", event => {
-            const AppOptions = event.detail.source.PDFViewerApplicationOptions;
-
-            const always_ignore = game.settings.get(PDFCONFIG.MODULE_NAME, PDFCONFIG.IGNORE_BOOKMARK_ZOOM);
-            const default_zoom = game.settings.get(PDFCONFIG.MODULE_NAME, PDFCONFIG.DEFAULT_ZOOM);
-            const ignore = always_ignore || (default_zoom && default_zoom !== 'none');
-
-            if (CONFIG.debug.pdfpager) console.debug(`Setting ignoreDestinationZoom=${ignore}`);
-            AppOptions.set("disablePreferences", true);
-            AppOptions.set("ignoreDestinationZoom", ignore);
-        });
-    }
+    set_webviewerloaded();
 
     if (!options.anchor && !options.showUuid) return wrapper(context, options);
 

@@ -27,7 +27,7 @@ SOFTWARE.
  * 
  */
 
-import { PDFCONFIG } from './pdf-config.mjs';
+import { PDFCONFIG, set_webviewerloaded } from './pdf-config.mjs';
 import { initEditor, logPdfFields, getPdfViewer } from './pdf-editable.mjs';
 import { PDFDataBrowser } from './pdf-databrowser.mjs';
 import { PDFSheetConfig } from './pdf-sheetconfig.mjs';
@@ -173,6 +173,9 @@ export class PDFActorSheet extends foundry.applications.api.HandlebarsApplicatio
 	 * @param {Object} context 
 	 */
 	render(force = false, context = {}) {
+    // Ensure base pdf.js settings are enabled (in case no journal has been opened yet)
+    set_webviewerloaded();
+
 		// Only actually call the render function if the window is not currently rendered,
 		// since the `initEditor` call will otherwise handle changes to actor field data.
 		if (!this.rendered && this.document.permission >= CONST.DOCUMENT_OWNERSHIP_LEVELS.OBSERVER)

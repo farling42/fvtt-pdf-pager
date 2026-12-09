@@ -2,7 +2,7 @@
     "id": "pdf-pager",
     "title": "PDF Pager",
     "description": "Allows automatically loading of PDFs, and addition of specific page numbers in document links.",
-    "version": "14.3.0",
+    "version": "14.4.0",
     "compatibility": {
         "minimum": "14.371",
         "verified": "14.371"
