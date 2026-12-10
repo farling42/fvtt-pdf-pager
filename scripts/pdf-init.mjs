@@ -70,7 +70,7 @@ export function initConfig() {
         hint: game.i18n.localize(`${name}.${param}.Hint`),
         scope: "world",
         type: Boolean,
-        default: false,
+        default: true,
         config: true
     });
 

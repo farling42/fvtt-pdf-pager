@@ -21,7 +21,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
 
-import { PDFCONFIG, ScrollMode, SpreadMode, set_webviewerloaded } from './pdf-config.mjs';
+import { PDFCONFIG, ScrollMode, SpreadMode, AnnotationEditorType } from './pdf-config.mjs';
 import { initEditor } from './pdf-editable.mjs';
 import { getPDFByCode, getPDFByName, initLinker } from './pdf-linker.mjs';
 import { setupAnnotations } from './pdf-annotations.mjs';
@@ -53,7 +53,7 @@ Hooks.once('ready', async () => {
     libWrapper.register(PDFCONFIG.MODULE_NAME, 'foundry.applications.sheets.journal.JournalEntrySheet.prototype.goToPage', JournalEntrySheet_goToPage, libWrapper.MIXED);
     libWrapper.register(PDFCONFIG.MODULE_NAME, 'foundry.applications.sheets.journal.JournalEntrySheet.prototype._renderPageViews', JournalEntrySheet_renderPageViews, libWrapper.WRAPPER);
     if (game.settings.get(PDFCONFIG.MODULE_NAME, PDFCONFIG.HEADINGS_AS_TOC))
-      libWrapper.register(PDFCONFIG.MODULE_NAME, 'foundry.applications.sheets.journal.JournalEntrySheet.prototype._renderHeadings', JournalEntrySheet_renderHeadings, libWrapper.OVERRIDE);
+        libWrapper.register(PDFCONFIG.MODULE_NAME, 'foundry.applications.sheets.journal.JournalEntrySheet.prototype._renderHeadings', JournalEntrySheet_renderHeadings, libWrapper.OVERRIDE);
 
     foundry.applications.apps.DocumentSheetConfig.registerSheet(foundry.documents.JournalEntryPage, "pdfpager", PDFSheet, {
         types: ["pdf"],
@@ -111,10 +111,10 @@ function JournalEntrySheet_goToPage(wrapper, pageId, options) {
         pdfsheet.document.pdfpager_anchor = anchor;
     }
     if (pdfsheet && pageId && !Number.isNumeric(pageId)) {
-      // switching to page label.
-      const labelPage = pdfsheet.pdfviewerapp.pdfViewer.pageLabelToPageNumber(pageId);
-      if (labelPage !== undefined) 
-        pageId = labelPage;
+        // switching to page label.
+        const labelPage = pdfsheet.pdfviewerapp.pdfViewer.pageLabelToPageNumber(pageId);
+        if (labelPage !== undefined)
+            pageId = labelPage;
     }
     return wrapper(pageId, options);
 }
@@ -130,17 +130,17 @@ function updatePdfView(pdfsheet, options) {
     const linkService = pdfsheet?.pdfviewerapp?.pdfLinkService;
     const anchorbase = (typeof options === 'object') ? options?.anchor : options;
     if (!linkService || !anchorbase || anchorbase === "null") return false;
-    const [ anchor, extra ] = anchorbase.split('?');
+    const [anchor, extra] = anchorbase.split('?');
 
     if (anchor.startsWith('page=')) {
-      const pos = anchor.slice(5);
-      if (Number.isNumeric(pos)) 
-        // Adjust page with configured PDF Page Offset
-        linkService.goToPage(Number(anchor.slice(5)) + (pdfsheet.document.getFlag(PDFCONFIG.MODULE_NAME, PDFCONFIG.FLAG_OFFSET) ?? 0));
-      else
-        linkService.goToPage(pos);  // Page Label
+        const pos = anchor.slice(5);
+        if (Number.isNumeric(pos))
+            // Adjust page with configured PDF Page Offset
+            linkService.goToPage(Number(anchor.slice(5)) + (pdfsheet.document.getFlag(PDFCONFIG.MODULE_NAME, PDFCONFIG.FLAG_OFFSET) ?? 0));
+        else
+            linkService.goToPage(pos);  // Page Label
     } else {
-      // Convert our internal link name into a PDF outline slug
+        // Convert our internal link name into a PDF outline slug
         const dest = pdfsheet.toc?.[anchor]?.pdfslug;
         if (!dest) return false;  // presumably HEADINGS_AS_TOC is false
         if (CONFIG.debug.pdfpager) console.debug(`updatePdfView(sheet='${pdfsheet.document.name}', anchor='${anchor}')\n=>'${dest}'`);
@@ -271,11 +271,11 @@ function handle_pdf_sheet(html, pdfsheet) {
     // Ensure we have a TOC on this sheet.
     // Emulate TextPageSheet._renderInner setting up the TOC
     if (game.settings.get(PDFCONFIG.MODULE_NAME, PDFCONFIG.HEADINGS_AS_TOC)) {
-      let toc = pagedoc.getFlag(PDFCONFIG.MODULE_NAME, PDFCONFIG.FLAG_TOC);
-      if (toc)
-          pdfsheet.toc = JSON.parse(toc);
-      else
-          delete pdfsheet.toc;
+        let toc = pagedoc.getFlag(PDFCONFIG.MODULE_NAME, PDFCONFIG.FLAG_TOC);
+        if (toc)
+            pdfsheet.toc = JSON.parse(toc);
+        else
+            delete pdfsheet.toc;
     }
 
     if (isConfiguringPage(pdfsheet, html)) {
@@ -320,7 +320,7 @@ function handle_pdf_sheet(html, pdfsheet) {
         })
 
         // Ensure window is resized to account for the additional buttons
-        pdfsheet.setPosition({height: "auto"});
+        pdfsheet.setPosition({ height: "auto" });
 
     } else {
         // Not editting, so maybe replace button with actual PDF
@@ -400,12 +400,12 @@ function handle_pdf_sheet(html, pdfsheet) {
         // pdfviewerapp.pdfDocument isn't defined at this point
         // Read the outline and generate a TOC object from it.
         if (pagedoc.permission == CONST.DOCUMENT_OWNERSHIP_LEVELS.OWNER &&
-           game.settings.get(PDFCONFIG.MODULE_NAME, PDFCONFIG.HEADINGS_AS_TOC)) {
+            game.settings.get(PDFCONFIG.MODULE_NAME, PDFCONFIG.HEADINGS_AS_TOC)) {
             pdfsheet.pdfviewerapp.eventBus.on('outlineloaded', docevent => {   // from PdfPageView
                 pdfsheet.pdfviewerapp.pdfDocument.getOutline().then(outline => {
                     // Store it as JournalPDFPageSheet.toc
                     const oldflag = pagedoc.getFlag(PDFCONFIG.MODULE_NAME, PDFCONFIG.FLAG_TOC);
-                    if (CONFIG.debug.pdfpager) 
+                    if (CONFIG.debug.pdfpager)
                         pdfsheet.pdfviewerapp.pdfDocument.getPageLabels().then(labels => console.log("Page Labels", labels));
                     if (outline) {
                         let newflag = JSON.stringify(buildOutline(outline));
@@ -440,7 +440,7 @@ function handle_pdf_sheet(html, pdfsheet) {
         })
 
         // Keep the TOC inline with the current visible page
-        if (game.settings.get(PDFCONFIG.MODULE_NAME, PDFCONFIG.HEADINGS_AS_TOC) && 
+        if (game.settings.get(PDFCONFIG.MODULE_NAME, PDFCONFIG.HEADINGS_AS_TOC) &&
             game.settings.get(PDFCONFIG.MODULE_NAME, PDFCONFIG.AUTO_SCROLL_TOC)) {
             pdfsheet.pdfviewerapp.eventBus.on("updateviewarea", location => {
                 if (!pdfsheet.pdfviewerapp.pdfOutlineViewer._isPagesLoaded) return;
@@ -522,8 +522,6 @@ async function JournalEntrySheet_renderHeadings(pageNode, toc) {
 
 
 function JournalEntrySheet_renderPageViews(wrapper, context, options) {
-
-    set_webviewerloaded();
 
     if (!options.anchor && !options.showUuid) return wrapper(context, options);
 
@@ -616,3 +614,22 @@ export function deleteOutlines() {
         }
     }
 }
+
+
+Hooks.once('ready', () => {
+    // Add to the window only ONCE!
+    // Even though it is triggered for every PDF page load.
+    window.document.addEventListener("webviewerloaded", event => {
+        const AppOptions = event.detail.source.PDFViewerApplicationOptions;
+
+        const always_ignore = game.settings.get(PDFCONFIG.MODULE_NAME, PDFCONFIG.IGNORE_BOOKMARK_ZOOM);
+        const default_zoom = game.settings.get(PDFCONFIG.MODULE_NAME, PDFCONFIG.DEFAULT_ZOOM);
+        const ignore = always_ignore || (default_zoom && default_zoom !== 'none');
+
+        if (CONFIG.debug.pdfpager) console.debug(`${PDFCONFIG.MODULE_NAME} | Setting ignoreDestinationZoom=${ignore}`);
+        AppOptions.set("disablePreferences", true);
+        AppOptions.set("ignoreDestinationZoom", ignore);
+        if (game.settings.get(PDFCONFIG.MODULE_NAME, PDFCONFIG.EDITABLE_ANNOTATIONS))
+            AppOptions.set("annotationEditorMode", AnnotationEditorType.NONE);
+    });
+})
