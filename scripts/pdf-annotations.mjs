@@ -116,10 +116,11 @@ class AnnotationManager {
       const pageNumber = pdfpageview.pdfPage.pageNumber;
 
       for (const editor of this.uimanager.getEditors(pageNumber - 1)) {
-        // If isForCopying is NOT set, then we don't get the correct data.
-        // This means that HighlightEditor won't work since it's serialize() function returns null if isForCopying is true
-        const serialized = editor.serialize(/*isForCopying*/ editor.mode !== AnnotationEditorType.HIGHLIGHT);  // false for HIGHLIGHT, true for everything else
+        // HighlightEditor.serialize() will return null if isForCopying is true, so it has to be false in that case.
+        const serialized = editor.serialize(/*isForCopying*/ editor.mode !== AnnotationEditorType.HIGHLIGHT);
         if (serialized && !serialized.deleted) {
+          // Convert the pdf.js Float32Array object into a normal array.
+          if (serialized.quadPoints) serialized.quadPoints = Object.values(serialized.quadPoints);
           editors.push(serialized);
         }
       }
@@ -182,9 +183,6 @@ class AnnotationManager {
     const data = JSON.parse(jsondata);
 
     for (let editordata of data) {
-      if (editordata.annotationType === AnnotationEditorType.HIGHLIGHT && editordata.quadPoints) {
-        editordata.quadPoints = Object.values(editordata.quadPoints);
-      }
       if (CONFIG.debug.pdfpager) console.log("creating editor from ", editordata);
       const editor = await layer.deserialize(editordata);
       if (editor) {
@@ -197,6 +195,7 @@ class AnnotationManager {
         }
         if (CONFIG.debug.pdfpager) console.log("adding editor", editor);
         layer.add(editor);
+        editor.unselect();
       }
     }
     this.debounceEndEdit();
