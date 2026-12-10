@@ -101,11 +101,12 @@ class AnnotationManager {
     // Prevent #annotationeditormodechanged from triggering changes
     this.pdfViewer.pdfPagerMode = IGNORE_EDIT;
     await this.setPageAnnotations(pageNumber);
-    // Allow annotationeditormodechanged to possibly update the Document's flags
-    this.pdfViewer.pdfPagerMode = NOT_EDITED;
   }
 
-  #updateFlags() {
+  /**
+   * Read the current annotations from pdf.js and save them in the Foundry Document's flags.
+   */
+  #saveAnnotations() {
     // Save any manual annotations made to this page.
     let updates = {}
 
@@ -117,12 +118,15 @@ class AnnotationManager {
 
       for (const editor of this.uimanager.getEditors(pageNumber - 1)) {
         // HighlightEditor.serialize() will return null if isForCopying is true, so it has to be false in that case.
-        const serialized = editor.serialize(/*isForCopying*/ editor.mode !== AnnotationEditorType.HIGHLIGHT);
-        if (serialized && !serialized.deleted) {
-          // Convert the pdf.js Float32Array object into a normal array.
-          if (serialized.quadPoints) serialized.quadPoints = Object.values(serialized.quadPoints);
-          editors.push(serialized);
-        }
+        try {
+          const serialized = editor.serialize(/*isForCopying*/ editor.mode !== AnnotationEditorType.HIGHLIGHT);
+          if (serialized && !serialized.deleted) {
+            // Convert the pdf.js Float32Array object into a normal array.
+            if (serialized.quadPoints)
+              serialized.quadPoints = Object.values(serialized.quadPoints);
+            editors.push(serialized);
+          }
+        } catch (e) { console.error(e) };
       }
       const value = editors.length ? JSON.stringify(editors) : "";
 
@@ -131,18 +135,18 @@ class AnnotationManager {
       const oldvalue = foundry.utils.getProperty(this.document, flag);
 
       if (oldvalue != value) {
-        if (CONFIG.debug.pdfpager) console.debug(`updateFlags: page ${pageNumber} = ${editors.length} annotations (${value.length} bytes)`);
+        if (CONFIG.debug.pdfpager) console.debug(`saveAnnotations: page ${pageNumber} = ${editors.length} annotations (${value.length} bytes)`);
         foundry.utils.setProperty(updates, flag, value);
       }
     }
 
-    if (CONFIG.debug.pdfpager) console.debug("Annotation updateFlags");
+    if (CONFIG.debug.pdfpager) console.debug("saveAnnotations");
     if (Object.keys(updates).length) this.document.update(updates, { render: false, updatePdfEditors: true });
     this.pdfViewer.pdfPagerMode = NOT_EDITED;
-  } // updateFlags
+  } // saveAnnotations
 
   // Register the debounceUpdates only once
-  debounceUpdateFlags = foundry.utils.debounce(this.#updateFlags.bind(this), 250);
+  debounceSaveAnnotations = foundry.utils.debounce(this.#saveAnnotations.bind(this), 250);
 
   #annotationeditormodechanged(event) {
     // Don't update the flags if the user hasn't performed any edits yet.
@@ -160,10 +164,15 @@ class AnnotationManager {
     // The event is generated once, and lists only the currently displayed PDF page.
     // It doesn't account for changes made on other pages of the PDF page,
     // so we have to iterate over all the pages to see which contain actual changes.
-    if (CONFIG.debug.pdfpager) console.debug(`annotationeditormodechanged: setting delay for updateFlags`)
-    this.debounceUpdateFlags();
+    if (CONFIG.debug.pdfpager) console.debug(`annotationeditormodechanged: setting delay for saveAnnotations`)
+    this.debounceSaveAnnotations();
   }
 
+  /**
+   * Read the required annotations from the Foundry Document and add the relevant editors to the pdf.js UImanager.
+   * @param {*} pageNumber 
+   * @returns 
+   */
   async setPageAnnotations(pageNumber) {
     // Remove any old annotations (e.g. the window might be getting resized)
     for (const editor of this.uimanager.getEditors(pageNumber - 1)) {
@@ -182,29 +191,39 @@ class AnnotationManager {
     // As per AnnotationEditorUIManager.paste
     const data = JSON.parse(jsondata);
 
-    for (let editordata of data) {
-      if (CONFIG.debug.pdfpager) console.log("creating editor from ", editordata);
-      const editor = await layer.deserialize(editordata);
-      if (editor) {
-        // PDFJS will think that this is a paste, and so offset it based on width/height,
-        // so fudge the opposite of what rebuild will do because it thinks we are doing a copy/paste.
-        // PDFJS, Ink.render() doing `if (this.width) ... setAt <with offset>`
-        if (editor.mode !== AnnotationEditorType.HIGHLIGHT) {
-          editor.x -= editor.width;
-          editor.y -= editor.height;
+    for (const editordata of data) {
+      try {
+        if (CONFIG.debug.pdfpager) console.log("creating editor from ", editordata);
+        const editor = await layer.deserialize(editordata);
+        if (editor) {
+          // PDFJS will think that this is a paste, and so offset it based on width/height,
+          // so fudge the opposite of what rebuild will do because it thinks we are doing a copy/paste.
+          // PDFJS, Ink.render() doing `if (this.width) ... setAt <with offset>`
+          // HIGHLIGHT was serialized when isForCopying===FALSE, so don't adjust its position
+          if (editor.mode !== AnnotationEditorType.HIGHLIGHT) {
+            editor.x -= editor.width;
+            editor.y -= editor.height;
+          }
+          if (CONFIG.debug.pdfpager) console.log("adding editor", editor);
+          layer.add(editor);
+          // Prevent tool's edit panel appearing immediately (needs to be done after add add)
+          this.pdfViewer.annotationEditorMode = { mode: AnnotationEditorType.NONE };
         }
-        if (CONFIG.debug.pdfpager) console.log("adding editor", editor);
-        layer.add(editor);
-        editor.unselect();
-      }
+      } catch (e) { console.error(e) }
     }
     this.debounceEndEdit();
   }
 
+  /**
+   * When setPageAnnotations has finished it's work, we need to force pdf.js to disable its current editor,
+   * which were automatically enabled by simply calling `layer.add(editor)`
+   */
   #endEdit() {
     if (CONFIG.debug.pdfpager) console.debug(`endEdit`);
     this.uimanager.unselectAll();
     this.pdfViewer.annotationEditorMode = { mode: AnnotationEditorType.NONE };
+    // Allow annotationeditormodechanged to possibly update the Document's flags
+    this.pdfViewer.pdfPagerMode = NOT_EDITED;
   }
   debounceEndEdit = foundry.utils.debounce(this.#endEdit.bind(this), 250);
 
@@ -217,8 +236,6 @@ class AnnotationManager {
     for (const pageNumber of changes) {
       await this.setPageAnnotations(pageNumber);
     }
-    // Allow annotationeditormodechanged to possibly update the Document's flags
-    this.pdfViewer.pdfPagerMode = NOT_EDITED;
   }
 } // class AnnotationManager
 
@@ -230,7 +247,7 @@ class AnnotationManager {
  * @param {*} userId 
  */
 
-function updateAnnotations(doc, changed, options, userId) {
+function updateAnnotations_hook(doc, changed, options, userId) {
 
   const sheet = doc.parent?.sheet ?? doc.sheet;
   if (!sheet || !sheet.rendered) {
@@ -254,7 +271,7 @@ function updateAnnotations(doc, changed, options, userId) {
 }
 
 
-function pageClosed(sheet, html) {
+function pageClosed_hook(sheet, html) {
   if (CONFIG.debug.pdfpager) console.debug('pdf-annotations: pageClosed', { sheet, html });
   for (const [doc, app] of mapping) {
     if (sheet.document === doc || sheet.document == doc.parent) {
@@ -280,12 +297,12 @@ export async function initAnnotations(doc, pdfviewerapp, editable) {
   if (!hooks_set) {
     hooks_set = true;
     if (CONFIG.debug.pdfpager) console.debug('initAnnotations: hooks set');
-    Hooks.on('updateJournalEntryPage', updateAnnotations);
-    Hooks.on('updateActor', updateAnnotations);
-    Hooks.on('updateItem', updateAnnotations);
-    Hooks.on('closePDFActorSheet', pageClosed);
-    Hooks.on('closeJournalEntrySheet', pageClosed);
-    Hooks.on('closeViewJournalEntryPagePDFSheet', pageClosed);
+    Hooks.on('updateJournalEntryPage', updateAnnotations_hook);
+    Hooks.on('updateActor', updateAnnotations_hook);
+    Hooks.on('updateItem', updateAnnotations_hook);
+    Hooks.on('closePDFActorSheet', pageClosed_hook);
+    Hooks.on('closeJournalEntrySheet', pageClosed_hook);
+    Hooks.on('closeViewJournalEntryPagePDFSheet', pageClosed_hook);
   }
 }
 
