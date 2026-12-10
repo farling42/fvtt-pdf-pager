@@ -25,40 +25,40 @@ import { PDFCONFIG } from './pdf-config.mjs';
 import { getPdfSheet } from './pdf-pager.mjs';
 
 Hooks.on('activateNote', (note, options) => {
-    // Let the jal module specify a section
-    if (options.anchor) {
-        if (CONFIG.debug.pdfpager) console.debug(`activateNote: anchor already set to '${options.anchor}'`)
-        return true;
-    }
-    let pdfpage = note.document.getFlag(PDFCONFIG.MODULE_NAME, PDFCONFIG.PIN_PDF_PAGE);
-    if (typeof pdfpage === 'number') options.anchor = `page=${pdfpage}`;
+  // Let the jal module specify a section
+  if (options.anchor) {
+    if (CONFIG.debug.pdfpager) console.debug(`activateNote: anchor already set to '${options.anchor}'`)
     return true;
+  }
+  let pdfpage = note.document.getFlag(PDFCONFIG.MODULE_NAME, PDFCONFIG.PIN_PDF_PAGE);
+  if (typeof pdfpage === 'number') options.anchor = `page=${pdfpage}`;
+  return true;
 })
 
 Hooks.on("renderNoteConfig", async (app, html, data) => {
-    // Add option to specify the PDF page in the settings.
-    let pdfpage = data.document.getFlag(PDFCONFIG.MODULE_NAME, PDFCONFIG.PIN_PDF_PAGE);
-    if (pdfpage === undefined && data.document) {
-        // If the note doesn't already have a page, then look for an open PDF document from which to grab the page number.
-        const journal = await game.journal.get(data.document.entryId);
-        const pdfsheet = getPdfSheet(journal?.sheet, data.document.pageId)
-        const linkService = pdfsheet?.pdfviewerapp?.pdfLinkService;
-        if (linkService) {
-            let pageoffset = pdfsheet.document.getFlag(PDFCONFIG.MODULE_NAME, PDFCONFIG.FLAG_OFFSET) ?? 0;
-            pdfpage = linkService.pdfViewer.currentPageNumber - pageoffset;
-        }
+  // Add option to specify the PDF page in the settings.
+  let pdfpage = data.document.getFlag(PDFCONFIG.MODULE_NAME, PDFCONFIG.PIN_PDF_PAGE);
+  if (pdfpage === undefined && data.document) {
+    // If the note doesn't already have a page, then look for an open PDF document from which to grab the page number.
+    const journal = await game.journal.get(data.document.entryId);
+    const pdfsheet = getPdfSheet(journal?.sheet, data.document.pageId)
+    const linkService = pdfsheet?.pdfviewerapp?.pdfLinkService;
+    if (linkService) {
+      let pageoffset = pdfsheet.document.getFlag(PDFCONFIG.MODULE_NAME, PDFCONFIG.FLAG_OFFSET) ?? 0;
+      pdfpage = linkService.pdfViewer.currentPageNumber - pageoffset;
     }
-    if (pdfpage === undefined) pdfpage = "";
+  }
+  if (pdfpage === undefined) pdfpage = "";
 
-    const flags = new foundry.data.fields.ObjectField({ label: "module-flags" }, { parent: data.document.schema.fields.flags, name: PDFCONFIG.MODULE_NAME });
+  const flags = new foundry.data.fields.ObjectField({ label: "module-flags" }, { parent: data.document.schema.fields.flags, name: PDFCONFIG.MODULE_NAME });
 
-    const page_elem = (new foundry.data.fields.NumberField(
-        {
-            label: game.i18n.localize(`${PDFCONFIG.MODULE_NAME}.noteConfig.pdfPagePrompt`),
-            initial: pdfpage ?? ""
-        },
-        { parent: flags, name: PDFCONFIG.PIN_PDF_PAGE })).toFormGroup();
+  const page_elem = (new foundry.data.fields.NumberField(
+    {
+      label: game.i18n.localize(`${PDFCONFIG.MODULE_NAME}.noteConfig.pdfPagePrompt`),
+      initial: pdfpage ?? ""
+    },
+    { parent: flags, name: PDFCONFIG.PIN_PDF_PAGE })).toFormGroup();
 
-    html.querySelector("select[name='pageId']").parentElement.parentElement.after(page_elem);
+  html.querySelector("select[name='pageId']").parentElement.parentElement.after(page_elem);
 
 })

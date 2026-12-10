@@ -42,188 +42,188 @@ let mapping = new Map();
 
 class AnnotationManager {
 
-    constructor(doc, pdfviewerapp, editable) {
-        if (CONFIG.debug.pdfpager) console.debug(`AnnotationManager created for ${doc.name}`);
-        this.document = doc;
-        this.pdfviewerapp = pdfviewerapp;
-        this.pdfViewer = pdfviewerapp.pdfViewer;
-        this.editable = editable;
-        //this.uimanager = undefined;
+  constructor(doc, pdfviewerapp, editable) {
+    if (CONFIG.debug.pdfpager) console.debug(`AnnotationManager created for ${doc.name}`);
+    this.document = doc;
+    this.pdfviewerapp = pdfviewerapp;
+    this.pdfViewer = pdfviewerapp.pdfViewer;
+    this.editable = editable;
+    //this.uimanager = undefined;
 
-        // Prevent generating events until we've loaded all the pages.
-        this.pdfViewer.pdfPagerMode = IGNORE_EDIT;
-        mapping.set(doc, this);
+    // Prevent generating events until we've loaded all the pages.
+    this.pdfViewer.pdfPagerMode = IGNORE_EDIT;
+    mapping.set(doc, this);
 
-        // Bind callbacks to allow eventBus.off to work
-        this.bound_annotationeditoruimanager = this.#setUiManager.bind(this);
-        this.bound_annotationeditorlayerrendered = this.#annotationeditorlayerrendered.bind(this);
-        this.bound_annotationeditorstateschanged = this.#annotationeditormodechanged.bind(this);
+    // Bind callbacks to allow eventBus.off to work
+    this.bound_annotationeditoruimanager = this.#setUiManager.bind(this);
+    this.bound_annotationeditorlayerrendered = this.#annotationeditorlayerrendered.bind(this);
+    this.bound_annotationeditorstateschanged = this.#annotationeditormodechanged.bind(this);
 
-        // The UIManager is created very early on, and is needed for later loading of manual annotations.
-        pdfviewerapp.eventBus.on('annotationeditoruimanager', this.bound_annotationeditoruimanager)
-        pdfviewerapp.eventBus.on('annotationeditorlayerrendered', this.bound_annotationeditorlayerrendered);
-        if (this.editable) pdfviewerapp.eventBus.on('annotationeditormodechanged', this.bound_annotationeditorstateschanged)
-    } // constructor
+    // The UIManager is created very early on, and is needed for later loading of manual annotations.
+    pdfviewerapp.eventBus.on('annotationeditoruimanager', this.bound_annotationeditoruimanager)
+    pdfviewerapp.eventBus.on('annotationeditorlayerrendered', this.bound_annotationeditorlayerrendered);
+    if (this.editable) pdfviewerapp.eventBus.on('annotationeditormodechanged', this.bound_annotationeditorstateschanged)
+  } // constructor
 
-    delete() {
-        if (CONFIG.debug.pdfpager) console.debug(`AnnotationManager.delete:`, this.document?.name);
-        this.pdfviewerapp.eventBus.off('annotationeditoruimanager', this.bound_annotationeditoruimanager);
-        this.pdfviewerapp.eventBus.off('annotationeditorlayerrendered', this.bound_annotationeditorlayerrendered);
-        if (this.editable) this.pdfviewerapp.eventBus.off('annotationeditormodechanged', this.bound_annotationeditorstateschanged);
-        // Now this object can be safely deleted
-        mapping.delete(this.document);
+  delete() {
+    if (CONFIG.debug.pdfpager) console.debug(`AnnotationManager.delete:`, this.document?.name);
+    this.pdfviewerapp.eventBus.off('annotationeditoruimanager', this.bound_annotationeditoruimanager);
+    this.pdfviewerapp.eventBus.off('annotationeditorlayerrendered', this.bound_annotationeditorlayerrendered);
+    if (this.editable) this.pdfviewerapp.eventBus.off('annotationeditormodechanged', this.bound_annotationeditorstateschanged);
+    // Now this object can be safely deleted
+    mapping.delete(this.document);
+  }
+
+  #setUiManager(event) {
+    this.uimanager = event.uiManager;
+    if (CONFIG.debug.pdfpager) console.debug(`annotationeditoruimanager:`, this.uimanager);
+  }
+
+  async #annotationeditorlayerrendered(event) {
+    const pageNumber = event.pageNumber;
+
+    if (CONFIG.debug.pdfpager) console.debug(`annotationeditorlayerrendered: page ${pageNumber}`)
+
+    // Prevent loading annotations if editor layer rendered a second time
+    const editors = this.uimanager.getEditors(pageNumber - 1);
+    if (editors.length > 0) {
+      if (CONFIG.debug.pdfpager) console.debug(`annotationeditorlayerrendered: already loaded annotations for page ${pageNumber} - ignoring`);
+      return;
     }
 
-    #setUiManager(event) {
-        this.uimanager = event.uiManager;
-        if (CONFIG.debug.pdfpager) console.debug(`annotationeditoruimanager:`, this.uimanager);
+    // See pdf.js : PDFViewerApplication._initializeViewerComponents
+    // in else part of "annotationEditorMode !== AnnotationEditorType.DISABLE"
+    const domdoc = event.source.div.ownerDocument;
+    for (const id of ["editorModeButtons", "editorModeSeparator"]) {
+      domdoc.getElementById(id)?.classList.toggle("hidden", !this.editable);
     }
 
-    async #annotationeditorlayerrendered(event) {
-        const pageNumber = event.pageNumber;
+    // Prevent #annotationeditormodechanged from triggering changes
+    this.pdfViewer.pdfPagerMode = IGNORE_EDIT;
+    await this.setPageAnnotations(pageNumber);
+    // Allow annotationeditormodechanged to possibly update the Document's flags
+    this.pdfViewer.pdfPagerMode = NOT_EDITED;
+  }
 
-        if (CONFIG.debug.pdfpager) console.debug(`annotationeditorlayerrendered: page ${pageNumber}`)
+  #updateFlags() {
+    // Save any manual annotations made to this page.
+    let updates = {}
 
-        // Prevent loading annotations if editor layer rendered a second time
-        const editors = this.uimanager.getEditors(pageNumber - 1);
-        if (editors.length > 0) {
-            if (CONFIG.debug.pdfpager) console.debug(`annotationeditorlayerrendered: already loaded annotations for page ${pageNumber} - ignoring`);
-            return;
+    for (const pdfpageview of this.pdfViewer._pages) {
+      if (!pdfpageview.pdfPage || !pdfpageview.annotationLayer) continue;  // during startup
+
+      const editors = [];
+      const pageNumber = pdfpageview.pdfPage.pageNumber;
+
+      for (const editor of this.uimanager.getEditors(pageNumber - 1)) {
+        // If isForCopying is NOT set, then we don't get the correct data.
+        // This means that HighlightEditor won't work since it's serialize() function returns null if isForCopying is true
+        const serialized = editor.serialize(/*isForCopying*/ true);  // false for HIGHLIGHT, true for everything else
+        if (serialized) {
+          editors.push(serialized);
         }
+      }
+      const value = editors.length ? JSON.stringify(editors) : "";
 
-        // See pdf.js : PDFViewerApplication._initializeViewerComponents
-        // in else part of "annotationEditorMode !== AnnotationEditorType.DISABLE"
-        const domdoc = event.source.div.ownerDocument;
-        for (const id of ["editorModeButtons", "editorModeSeparator"]) {
-            domdoc.getElementById(id)?.classList.toggle("hidden", !this.editable);
-        }
+      // setFlag without re-rendering
+      const flag = flagName(pageNumber);
+      const oldvalue = foundry.utils.getProperty(this.document, flag);
 
-        // Prevent #annotationeditormodechanged from triggering changes
-        this.pdfViewer.pdfPagerMode = IGNORE_EDIT;
-        await this.setPageAnnotations(pageNumber);
-        // Allow annotationeditormodechanged to possibly update the Document's flags
-        this.pdfViewer.pdfPagerMode = NOT_EDITED;
+      if (oldvalue != value) {
+        if (CONFIG.debug.pdfpager) console.debug(`updateFlags: page ${pageNumber} = ${editors.length} annotations (${value.length} bytes)`);
+        foundry.utils.setProperty(updates, flag, value);
+      }
     }
 
-    #updateFlags() {
-        // Save any manual annotations made to this page.
-        let updates = {}
+    if (CONFIG.debug.pdfpager) console.debug("Annotation updateFlags");
+    if (Object.keys(updates).length) this.document.update(updates, { render: false, updatePdfEditors: true });
+    this.pdfViewer.pdfPagerMode = NOT_EDITED;
+  } // updateFlags
 
-        for (const pdfpageview of this.pdfViewer._pages) {
-            if (!pdfpageview.pdfPage || !pdfpageview.annotationLayer) continue;  // during startup
+  // Register the debounceUpdates only once
+  debounceUpdateFlags = foundry.utils.debounce(this.#updateFlags.bind(this), 250);
 
-            const editors = [];
-            const pageNumber = pdfpageview.pdfPage.pageNumber;
+  #annotationeditormodechanged(event) {
+    // Don't update the flags if the user hasn't performed any edits yet.
+    if (this.pdfViewer.pdfPagerMode == IGNORE_EDIT) return;
 
-            for (const editor of this.uimanager.getEditors(pageNumber - 1)) {
-                // If isForCopying is NOT set, then we don't get the correct data.
-                // This means that HighlightEditor won't work since it's serialize() function returns null if isForCopying is true
-                const serialized = editor.serialize(/*isForCopying*/ true);  // false for HIGHLIGHT, true for everything else
-                if (serialized) {
-                    editors.push(serialized);
-                }
-            }
-            const value = editors.length ? JSON.stringify(editors) : "";
-
-            // setFlag without re-rendering
-            const flag = flagName(pageNumber);
-            const oldvalue = foundry.utils.getProperty(this.document, flag);
-
-            if (oldvalue != value) {
-                if (CONFIG.debug.pdfpager) console.debug(`updateFlags: page ${pageNumber} = ${editors.length} annotations (${value.length} bytes)`);
-                foundry.utils.setProperty(updates, flag, value);
-            }
-        }
-
-        if (CONFIG.debug.pdfpager) console.debug("Annotation updateFlags");
-        if (Object.keys(updates).length) this.document.update(updates, { render: false, updatePdfEditors: true });
-        this.pdfViewer.pdfPagerMode = NOT_EDITED;
-    } // updateFlags
-
-    // Register the debounceUpdates only once
-    debounceUpdateFlags = foundry.utils.debounce(this.#updateFlags.bind(this), 250);
-
-    #annotationeditormodechanged(event) {
-        // Don't update the flags if the user hasn't performed any edits yet.
-        if (this.pdfViewer.pdfPagerMode == IGNORE_EDIT) return;
-
-        if (this.pdfViewer.pdfPagerMode !== HAS_LOCAL_EDITS && event.mode !== AnnotationEditorType.NONE) {
-            if (CONFIG.debug.pdfpager) console.debug(`annotationeditormodechanged: local editing has been detected`)
-            this.pdfViewer.pdfPagerMode = HAS_LOCAL_EDITS;
-            return;
-        } else if (this.pdfViewer.pdfPagerMode !== HAS_LOCAL_EDITS) {
-            if (CONFIG.debug.pdfpager) console.debug(`annotationeditormodechanged: no local edit performed yet`)
-            return;
-        }
-
-        // The event is generated once, and lists only the currently displayed PDF page.
-        // It doesn't account for changes made on other pages of the PDF page,
-        // so we have to iterate over all the pages to see which contain actual changes.
-        if (CONFIG.debug.pdfpager) console.debug(`annotationeditormodechanged: setting delay for updateFlags`)
-        this.debounceUpdateFlags();
+    if (this.pdfViewer.pdfPagerMode !== HAS_LOCAL_EDITS && event.mode !== AnnotationEditorType.NONE) {
+      if (CONFIG.debug.pdfpager) console.debug(`annotationeditormodechanged: local editing has been detected`)
+      this.pdfViewer.pdfPagerMode = HAS_LOCAL_EDITS;
+      return;
+    } else if (this.pdfViewer.pdfPagerMode !== HAS_LOCAL_EDITS) {
+      if (CONFIG.debug.pdfpager) console.debug(`annotationeditormodechanged: no local edit performed yet`)
+      return;
     }
 
-    removePageAnnotations(pageIndex) {
-        const pdfpageview = this.pdfViewer._pages[pageIndex];
-        if (!pdfpageview) return;
-        for (const editor of this.uimanager.getEditors(pageIndex)) {
-            editor.remove();
-        }
+    // The event is generated once, and lists only the currently displayed PDF page.
+    // It doesn't account for changes made on other pages of the PDF page,
+    // so we have to iterate over all the pages to see which contain actual changes.
+    if (CONFIG.debug.pdfpager) console.debug(`annotationeditormodechanged: setting delay for updateFlags`)
+    this.debounceUpdateFlags();
+  }
+
+  removePageAnnotations(pageIndex) {
+    const pdfpageview = this.pdfViewer._pages[pageIndex];
+    if (!pdfpageview) return;
+    for (const editor of this.uimanager.getEditors(pageIndex)) {
+      editor.remove();
     }
+  }
 
-    async setPageAnnotations(pageNumber) {
-        const value = foundry.utils.getProperty(this.document, flagName(pageNumber));
-        if (!value) return;
+  async setPageAnnotations(pageNumber) {
+    const value = foundry.utils.getProperty(this.document, flagName(pageNumber));
+    if (!value) return;
 
-        if (CONFIG.debug.pdfpager) console.debug(`Loading annotations for page ${pageNumber}`)
-        const pasteevent = new ClipboardEvent("copy", { clipboardData: new DataTransfer() });
-        pasteevent.clipboardData.setData("application/pdfjs", value);
+    if (CONFIG.debug.pdfpager) console.debug(`Loading annotations for page ${pageNumber}`)
+    const pasteevent = new ClipboardEvent("copy", { clipboardData: new DataTransfer() });
+    pasteevent.clipboardData.setData("application/pdfjs", value);
 
-        const layer = this.uimanager.getLayer(pageNumber - 1);
-        if (!layer) return; // They will be loaded when that layer is rendered
+    const layer = this.uimanager.getLayer(pageNumber - 1);
+    if (!layer) return; // They will be loaded when that layer is rendered
 
-        // Prevent annotationeditormodechanged from updating the Document's flags
-        this.uimanager.updateMode(AnnotationEditorType.STAMP);
+    // Prevent annotationeditormodechanged from updating the Document's flags
+    this.uimanager.updateMode(AnnotationEditorType.STAMP);
 
-        // As per AnnotationEditorUIManager.paste
-        const data = JSON.parse(value);
+    // As per AnnotationEditorUIManager.paste
+    const data = JSON.parse(value);
 
-        for (const editordata of data) {
-            const editor = await layer.deserialize(editordata);
-            if (editor) {
-                // PDFJS will think that this is a paste, and so offset it based on width/height,
-                // so fudge the opposite of what rebuild will do because it thinks we are doing a copy/paste.
-                // PDFJS, Ink.render() doing `if (this.width) ... setAt <with offset>`
-                editor.x -= editor.width;
-                editor.y -= editor.height;
-                if (CONFIG.debug.pdfpager) console.log("adding editor", editor);
-                layer.add(editor);
-                editor.unselect(); // Don't show edit options on STAMPs in particular
-            }
-        }
-        this.debounceEndEdit();
+    for (const editordata of data) {
+      const editor = await layer.deserialize(editordata);
+      if (editor) {
+        // PDFJS will think that this is a paste, and so offset it based on width/height,
+        // so fudge the opposite of what rebuild will do because it thinks we are doing a copy/paste.
+        // PDFJS, Ink.render() doing `if (this.width) ... setAt <with offset>`
+        editor.x -= editor.width;
+        editor.y -= editor.height;
+        if (CONFIG.debug.pdfpager) console.log("adding editor", editor);
+        layer.add(editor);
+        editor.unselect(); // Don't show edit options on STAMPs in particular
+      }
     }
+    this.debounceEndEdit();
+  }
 
-    #endEdit() {
-        if (CONFIG.debug.pdfpager) console.debug(`endEdit`);
-        //this.uimanager.unselectAll();
-        this.uimanager.updateMode(AnnotationEditorType.NONE);
+  #endEdit() {
+    if (CONFIG.debug.pdfpager) console.debug(`endEdit`);
+    //this.uimanager.unselectAll();
+    this.uimanager.updateMode(AnnotationEditorType.NONE);
+  }
+  debounceEndEdit = foundry.utils.debounce(this.#endEdit.bind(this), 250);
+
+  async updateAnnotations(changed) {
+    let changedPages = Object.keys(changed?.flags?.[PDFCONFIG.MODULE_NAME]?.objects ?? {});
+    let changes = changedPages.map(key => parseInt(key.slice(4)));  // strip leading "page" from "pageXX"
+
+    // Prevent #annotationeditormodechanged from triggering changes
+    this.pdfViewer.pdfPagerMode = IGNORE_EDIT;
+    for (const pageNumber of changes) {
+      this.removePageAnnotations(pageNumber - 1);
+      await this.setPageAnnotations(pageNumber);
     }
-    debounceEndEdit = foundry.utils.debounce(this.#endEdit.bind(this), 250);
-
-    async updateAnnotations(changed) {
-        let changedPages = Object.keys(changed?.flags?.[PDFCONFIG.MODULE_NAME]?.objects ?? {});
-        let changes = changedPages.map(key => parseInt(key.slice(4)));  // strip leading "page" from "pageXX"
-
-        // Prevent #annotationeditormodechanged from triggering changes
-        this.pdfViewer.pdfPagerMode = IGNORE_EDIT;
-        for (const pageNumber of changes) {
-            this.removePageAnnotations(pageNumber - 1);
-            await this.setPageAnnotations(pageNumber);
-        }
-        // Allow annotationeditormodechanged to possibly update the Document's flags
-        this.pdfViewer.pdfPagerMode = NOT_EDITED;
-    }
+    // Allow annotationeditormodechanged to possibly update the Document's flags
+    this.pdfViewer.pdfPagerMode = NOT_EDITED;
+  }
 } // class AnnotationManager
 
 /**
@@ -236,37 +236,37 @@ class AnnotationManager {
 
 function updateAnnotations(doc, changed, options, userId) {
 
-    const sheet = doc.parent?.sheet ?? doc.sheet;
-    if (!sheet || !sheet.rendered) {
-        // No longer rendered, so remove from the mapping (and delete the handler?)
-        if (mapping.has(doc)) {
-            if (CONFIG.debug.pdfpager) console.debug(`updateAnnotations: removing AnnotationManager for "${doc.name}"`);
-            mapping.get(doc).delete();
-        }
-        return;
+  const sheet = doc.parent?.sheet ?? doc.sheet;
+  if (!sheet || !sheet.rendered) {
+    // No longer rendered, so remove from the mapping (and delete the handler?)
+    if (mapping.has(doc)) {
+      if (CONFIG.debug.pdfpager) console.debug(`updateAnnotations: removing AnnotationManager for "${doc.name}"`);
+      mapping.get(doc).delete();
     }
+    return;
+  }
 
-    if (options.updatePdfEditors && game.userId != userId && changed?.flags?.[PDFCONFIG.MODULE_NAME]?.objects) {
-        if (CONFIG.debug.pdfpager) console.debug('updateAnnotations', { doc, changed, options, userId });
+  if (options.updatePdfEditors && game.userId != userId && changed?.flags?.[PDFCONFIG.MODULE_NAME]?.objects) {
+    if (CONFIG.debug.pdfpager) console.debug('updateAnnotations', { doc, changed, options, userId });
 
-        const handler = mapping.get(doc);
-        if (!handler) return;
+    const handler = mapping.get(doc);
+    if (!handler) return;
 
-        // Just reload the annotations in the affected page
-        handler.updateAnnotations(changed);
-    }
+    // Just reload the annotations in the affected page
+    handler.updateAnnotations(changed);
+  }
 }
 
 
 function pageClosed(sheet, html) {
-    if (CONFIG.debug.pdfpager) console.debug('pdf-annotations: pageClosed', { sheet, html });
-    for (const [doc, app] of mapping) {
-        if (sheet.document === doc || sheet.document == doc.parent) {
-            if (CONFIG.debug.pdfpager) console.debug('pdf-annotations: pageClosed: deleting AnnotationManager');
-            app.delete();
-            break;
-        }
+  if (CONFIG.debug.pdfpager) console.debug('pdf-annotations: pageClosed', { sheet, html });
+  for (const [doc, app] of mapping) {
+    if (sheet.document === doc || sheet.document == doc.parent) {
+      if (CONFIG.debug.pdfpager) console.debug('pdf-annotations: pageClosed: deleting AnnotationManager');
+      app.delete();
+      break;
     }
+  }
 }
 
 let hooks_set;
@@ -279,18 +279,18 @@ let hooks_set;
  */
 export async function initAnnotations(doc, pdfviewerapp, editable) {
 
-    new AnnotationManager(doc, pdfviewerapp, editable);
+  new AnnotationManager(doc, pdfviewerapp, editable);
 
-    if (!hooks_set) {
-        hooks_set = true;
-        if (CONFIG.debug.pdfpager) console.debug('initAnnotations: hooks set');
-        Hooks.on('updateJournalEntryPage', updateAnnotations);
-        Hooks.on('updateActor', updateAnnotations);
-        Hooks.on('updateItem', updateAnnotations);
-        Hooks.on('closePDFActorSheet', pageClosed);
-        Hooks.on('closeJournalEntrySheet', pageClosed);
-        Hooks.on('closeViewJournalEntryPagePDFSheet', pageClosed);
-    }
+  if (!hooks_set) {
+    hooks_set = true;
+    if (CONFIG.debug.pdfpager) console.debug('initAnnotations: hooks set');
+    Hooks.on('updateJournalEntryPage', updateAnnotations);
+    Hooks.on('updateActor', updateAnnotations);
+    Hooks.on('updateItem', updateAnnotations);
+    Hooks.on('closePDFActorSheet', pageClosed);
+    Hooks.on('closeJournalEntrySheet', pageClosed);
+    Hooks.on('closeViewJournalEntryPagePDFSheet', pageClosed);
+  }
 }
 
 /**
@@ -301,29 +301,29 @@ export async function initAnnotations(doc, pdfviewerapp, editable) {
  * @returns 
  */
 export async function setupAnnotations(html, id_to_display) {
-    const iframe = html2iframe(html);
-    if (!iframe) return;  // maybe no PDF assigned to the page yet
+  const iframe = html2iframe(html);
+  if (!iframe) return;  // maybe no PDF assigned to the page yet
 
-    const doc = (id_to_display.includes('.') && await fromUuid(id_to_display)) || game.actors.get(id_to_display) || game.items.get(id_to_display);
-    if (!doc) return;
+  const doc = (id_to_display.includes('.') && await fromUuid(id_to_display)) || game.actors.get(id_to_display) || game.items.get(id_to_display);
+  if (!doc) return;
 
-    iframe.addEventListener('load', async (event) => {
+  iframe.addEventListener('load', async (event) => {
 
-        // Wait for PDF to initialise before attaching to event bus.
-        const pdfviewerapp = event.target.contentWindow.PDFViewerApplication;
-        await pdfviewerapp.initializedPromise;
+    // Wait for PDF to initialise before attaching to event bus.
+    const pdfviewerapp = event.target.contentWindow.PDFViewerApplication;
+    await pdfviewerapp.initializedPromise;
 
-        const editable = doc.isOwner &&
-            (!doc.pack || !game.packs.get(doc.pack)?.locked) &&
-            (!doc.parent?.pack || !game.packs.get(doc.parent.pack)?.locked);
-        initAnnotations(doc, pdfviewerapp, editable);
-    })
+    const editable = doc.isOwner &&
+      (!doc.pack || !game.packs.get(doc.pack)?.locked) &&
+      (!doc.parent?.pack || !game.packs.get(doc.parent.pack)?.locked);
+    initAnnotations(doc, pdfviewerapp, editable);
+  })
 }
 
 export function html2iframe(html) {
-    if (!(html instanceof jQuery)) return (html.nodeName === 'IFRAME') ? html : html.querySelector("iframe");
+  if (!(html instanceof jQuery)) return (html.nodeName === 'IFRAME') ? html : html.querySelector("iframe");
 
-    for (let i=0; i<html.length; i++)
-        if (html[i].nodeName === "IFRAME") return html[i];
-    return null;
+  for (let i = 0; i < html.length; i++)
+    if (html[i].nodeName === "IFRAME") return html[i];
+  return null;
 }

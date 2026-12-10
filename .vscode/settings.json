@@ -1,4 +1,5 @@
 {
-  "editor.formatOnSave": true,
-  "files.eol": "\n"
+    "editor.formatOnSave": true,
+    "files.eol": "\n",
+    "editor.indentSize": 2
 }
