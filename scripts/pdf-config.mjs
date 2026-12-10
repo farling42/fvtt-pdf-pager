@@ -50,6 +50,8 @@ export let PDFCONFIG = {
   LABEL_CLICKABLE_COLOR: "labelClickableColor",
   LABEL_HOVERED_COLOR: "labelHoverColor",
   LABEL_PRESSED_COLOR: "labelClickColor",
+  ALLOW_DOWNLOADS: "allowDownloads",
+  ALLOW_PRINTING: "allowPrinting",
   // Flags on an Actor
   FLAG_OFFSET: "pageOffset",
   FLAG_CODE: "code",

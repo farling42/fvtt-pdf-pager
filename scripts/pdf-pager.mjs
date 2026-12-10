@@ -629,6 +629,8 @@ Hooks.once('ready', () => {
     if (CONFIG.debug.pdfpager) console.debug(`${PDFCONFIG.MODULE_NAME} | Setting ignoreDestinationZoom=${ignore}`);
     AppOptions.set("disablePreferences", true);
     AppOptions.set("ignoreDestinationZoom", ignore);
+    AppOptions.set("supportsDownloading", game.settings.get(PDFCONFIG.MODULE_NAME, PDFCONFIG.ALLOW_DOWNLOADS));
+    AppOptions.set("supportsPrinting", game.settings.get(PDFCONFIG.MODULE_NAME, PDFCONFIG.ALLOW_PRINTING));
     if (game.settings.get(PDFCONFIG.MODULE_NAME, PDFCONFIG.EDITABLE_ANNOTATIONS))
       AppOptions.set("annotationEditorMode", AnnotationEditorType.NONE);
   });

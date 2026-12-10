@@ -189,6 +189,26 @@ export function initConfig() {
     config: true
   });
 
+  param = PDFCONFIG.ALLOW_DOWNLOADS;
+  game.settings.register(name, param, {
+    name: game.i18n.localize(`${name}.${param}.Name`),
+    hint: game.i18n.localize(`${name}.${param}.Hint`),
+    scope: "world",
+    type: Boolean,
+    default: false,
+    config: true
+  });
+
+  param = PDFCONFIG.ALLOW_PRINTING;
+  game.settings.register(name, param, {
+    name: game.i18n.localize(`${name}.${param}.Name`),
+    hint: game.i18n.localize(`${name}.${param}.Hint`),
+    scope: "world",
+    type: Boolean,
+    default: false,
+    config: true
+  });
+
   param = PDFCONFIG.DEFAULT_ZOOM;
   ZoomChoices = {
     "none": game.i18n.localize(`${name}.Zoom.none`),
