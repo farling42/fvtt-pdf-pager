@@ -118,8 +118,8 @@ class AnnotationManager {
       for (const editor of this.uimanager.getEditors(pageNumber - 1)) {
         // If isForCopying is NOT set, then we don't get the correct data.
         // This means that HighlightEditor won't work since it's serialize() function returns null if isForCopying is true
-        const serialized = editor.serialize(/*isForCopying*/ true);  // false for HIGHLIGHT, true for everything else
-        if (serialized) {
+        const serialized = editor.serialize(/*isForCopying*/ editor.mode !== AnnotationEditorType.HIGHLIGHT);  // false for HIGHLIGHT, true for everything else
+        if (serialized && !serialized.deleted) {
           editors.push(serialized);
         }
       }
@@ -163,42 +163,40 @@ class AnnotationManager {
     this.debounceUpdateFlags();
   }
 
-  removePageAnnotations(pageIndex) {
-    const pdfpageview = this.pdfViewer._pages[pageIndex];
-    if (!pdfpageview) return;
-    for (const editor of this.uimanager.getEditors(pageIndex)) {
+  async setPageAnnotations(pageNumber) {
+    // Remove any old annotations (e.g. the window might be getting resized)
+    for (const editor of this.uimanager.getEditors(pageNumber - 1)) {
       editor.remove();
     }
-  }
 
-  async setPageAnnotations(pageNumber) {
-    const value = foundry.utils.getProperty(this.document, flagName(pageNumber));
-    if (!value) return;
+    // If there are no (longer any) annotations stored for this page, then exit immediately.
+    const jsondata = foundry.utils.getProperty(this.document, flagName(pageNumber));
+    if (!jsondata) return;
 
     if (CONFIG.debug.pdfpager) console.debug(`Loading annotations for page ${pageNumber}`)
-    const pasteevent = new ClipboardEvent("copy", { clipboardData: new DataTransfer() });
-    pasteevent.clipboardData.setData("application/pdfjs", value);
 
     const layer = this.uimanager.getLayer(pageNumber - 1);
     if (!layer) return; // They will be loaded when that layer is rendered
 
-    // Prevent annotationeditormodechanged from updating the Document's flags
-    this.uimanager.updateMode(AnnotationEditorType.STAMP);
-
     // As per AnnotationEditorUIManager.paste
-    const data = JSON.parse(value);
+    const data = JSON.parse(jsondata);
 
-    for (const editordata of data) {
+    for (let editordata of data) {
+      if (editordata.annotationType === AnnotationEditorType.HIGHLIGHT && editordata.quadPoints) {
+        editordata.quadPoints = Object.values(editordata.quadPoints);
+      }
+      if (CONFIG.debug.pdfpager) console.log("creating editor from ", editordata);
       const editor = await layer.deserialize(editordata);
       if (editor) {
         // PDFJS will think that this is a paste, and so offset it based on width/height,
         // so fudge the opposite of what rebuild will do because it thinks we are doing a copy/paste.
         // PDFJS, Ink.render() doing `if (this.width) ... setAt <with offset>`
-        editor.x -= editor.width;
-        editor.y -= editor.height;
+        if (editor.mode !== AnnotationEditorType.HIGHLIGHT) {
+          editor.x -= editor.width;
+          editor.y -= editor.height;
+        }
         if (CONFIG.debug.pdfpager) console.log("adding editor", editor);
         layer.add(editor);
-        editor.unselect(); // Don't show edit options on STAMPs in particular
       }
     }
     this.debounceEndEdit();
@@ -206,8 +204,8 @@ class AnnotationManager {
 
   #endEdit() {
     if (CONFIG.debug.pdfpager) console.debug(`endEdit`);
-    //this.uimanager.unselectAll();
-    this.uimanager.updateMode(AnnotationEditorType.NONE);
+    this.uimanager.unselectAll();
+    this.pdfViewer.annotationEditorMode = { mode: AnnotationEditorType.NONE };
   }
   debounceEndEdit = foundry.utils.debounce(this.#endEdit.bind(this), 250);
 
@@ -218,7 +216,6 @@ class AnnotationManager {
     // Prevent #annotationeditormodechanged from triggering changes
     this.pdfViewer.pdfPagerMode = IGNORE_EDIT;
     for (const pageNumber of changes) {
-      this.removePageAnnotations(pageNumber - 1);
       await this.setPageAnnotations(pageNumber);
     }
     // Allow annotationeditormodechanged to possibly update the Document's flags

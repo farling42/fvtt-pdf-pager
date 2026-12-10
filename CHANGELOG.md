@@ -1,6 +1,8 @@
 # CHANGELOG
 
-## 14.4.1
+## 14.4.1 - HIGHLIGHT annotations are also saved.
+### Improvements
+- Any HIGHLIGHT annotations are now saved and restored in PDFs.
 ### Implementation
 - Remove MACRO compendium since installations are no longer likely to still have PDFoundry settings (from 2022, Foundry V9).
 - Centralise adding `webviewerloaded` event handler, rather than having it called from several different places.

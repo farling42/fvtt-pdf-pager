@@ -573,7 +573,7 @@ export async function initEditor(html, id_to_display) {
         let listname;
         let datalist;
         const pdfpageview = layerevent.source;
-        const annotations = await pdfpageview.annotationLayer.pdfPage?.getAnnotations();
+        const annotations = await pdfpageview.annotationLayer?.pdfPage?.getAnnotations();
         const hasjsactions = await pdfviewerapp.pdfDocument.hasJSActions();
         if (editor_menus) {
           const flatdoc = myFlattenObject(document);
