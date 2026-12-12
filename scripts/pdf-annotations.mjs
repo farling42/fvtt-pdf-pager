@@ -101,6 +101,7 @@ class AnnotationManager {
     // Prevent #annotationeditormodechanged from triggering changes
     this.pdfViewer.pdfPagerMode = IGNORE_EDIT;
     await this.setPageAnnotations(pageNumber);
+    this.debounceEndEdit();
   }
 
   /**
@@ -117,14 +118,12 @@ class AnnotationManager {
       const pageNumber = pdfpageview.pdfPage.pageNumber;
 
       for (const editor of this.uimanager.getEditors(pageNumber - 1)) {
-        // HighlightEditor.serialize() will return null if isForCopying is true, so it has to be false in that case.
         try {
-          const serialized = editor.serialize(/*isForCopying*/ editor.mode !== AnnotationEditorType.HIGHLIGHT);
+          // HighlightEditor.serialize() will return null if isForCopying is true, so it has to be false in that case.
+          const serialized = editor.serialize(/*isForCopying*/ editor.mode === AnnotationEditorType.FREETEXT);
           if (serialized && !serialized.deleted) {
-            // Convert the pdf.js Float32Array object into a normal array.
-            if (serialized.quadPoints)
-              serialized.quadPoints = Object.values(serialized.quadPoints);
-            editors.push(serialized);
+            // Convert the pdf.js Float32Array objects into normal arrays.
+            editors.push(convertFloat32Array(serialized));
           }
         } catch (e) { console.error(e) };
       }
@@ -174,8 +173,10 @@ class AnnotationManager {
    * @returns 
    */
   async setPageAnnotations(pageNumber) {
+    const pageindex = pageNumber - 1;
+
     // Remove any old annotations (e.g. the window might be getting resized)
-    for (const editor of this.uimanager.getEditors(pageNumber - 1)) {
+    for (const editor of this.uimanager.getEditors(pageindex)) {
       editor.remove();
     }
 
@@ -185,8 +186,12 @@ class AnnotationManager {
 
     if (CONFIG.debug.pdfpager) console.debug(`Loading annotations for page ${pageNumber}`)
 
-    const layer = this.uimanager.getLayer(pageNumber - 1);
+    const layer = this.uimanager.getLayer(pageindex);
     if (!layer) return; // They will be loaded when that layer is rendered
+
+    // STUPID WORK-AROUND: 
+    // We need to enter an update mode in order for text to appear when the PDF is first opened!
+    this.uimanager.updateMode(AnnotationEditorType.FREETEXT);
 
     // As per AnnotationEditorUIManager.paste
     const data = JSON.parse(jsondata);
@@ -196,22 +201,29 @@ class AnnotationManager {
         if (CONFIG.debug.pdfpager) console.log("creating editor from ", editordata);
         const editor = await layer.deserialize(editordata);
         if (editor) {
-          // PDFJS will think that this is a paste, and so offset it based on width/height,
+          // If PDFJS will think that this is a paste, it will offset it based on width/height,
           // so fudge the opposite of what rebuild will do because it thinks we are doing a copy/paste.
           // PDFJS, Ink.render() doing `if (this.width) ... setAt <with offset>`
-          // HIGHLIGHT was serialized when isForCopying===FALSE, so don't adjust its position
-          if (editor.mode !== AnnotationEditorType.HIGHLIGHT) {
+          if (editordata.isCopy) {
+            // Undo AnnotationEditor._moveAfterPaste(baseX, baseY)
             editor.x -= editor.width;
             editor.y -= editor.height;
+            if (editor.mode == AnnotationEditorType.FREETEXT) {
+              // Also adjust for the margin around the text (the editor box)
+              let [tx, ty] = editor.getInitialTranslation(); // uses FreeTextEditor._internalPadding
+              const [padx, pady] = editor.pageTranslationToScreen(tx, ty);
+              const [pageWidth, pageHeight] = editor.pageDimensions;
+              editor.x += padx / pageWidth / 2;
+              editor.y += padx / pageHeight / 2;
+            }
           }
           if (CONFIG.debug.pdfpager) console.log("adding editor", editor);
           layer.add(editor);
-          // Prevent tool's edit panel appearing immediately (needs to be done after add add)
+          // Prevent tool's edit panel appearing immediately (needs to be done immediately after add)
           this.pdfViewer.annotationEditorMode = { mode: AnnotationEditorType.NONE };
         }
       } catch (e) { console.error(e) }
     }
-    this.debounceEndEdit();
   }
 
   /**
@@ -236,6 +248,7 @@ class AnnotationManager {
     for (const pageNumber of changes) {
       await this.setPageAnnotations(pageNumber);
     }
+    this.debounceEndEdit();
   }
 } // class AnnotationManager
 
@@ -339,4 +352,23 @@ export function html2iframe(html) {
   for (let i = 0; i < html.length; i++)
     if (html[i].nodeName === "IFRAME") return html[i];
   return null;
+}
+
+/**
+ * Ensure that Float32Array in the serialized data is stored as a normal Array (rather than an object with numbered fields)
+ * @param {} topobj 
+ * @returns 
+ */
+function convertFloat32Array(topobj) {
+  function iter(path, subobj) {
+    for (const [key, value] of Object.entries(subobj)) {
+      // if (value instanceof Float32Array) doesn't work
+      if (Object.prototype.toString.call(value) === '[object Float32Array]')
+        foundry.utils.setProperty(topobj, `${path}${key}`, Array.from(value));
+      else if (value && typeof value === 'object')
+        iter(`${path}${key}.`, value)
+    }
+  }
+  iter('', topobj);
+  return topobj;
 }
