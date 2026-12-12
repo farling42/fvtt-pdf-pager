@@ -8,7 +8,7 @@
 ### Implementation
 - Remove MACRO compendium since installations are no longer likely to still have PDFoundry settings (from 2022, Foundry V9).
 - Centralise adding `webviewerloaded` event handler, rather than having it called from several different places.
-- Set explicit tab size in editor to 2
+- Set explicit tab size in VScode editor to 2
 
 ## 14.4.0 - Annotations Reborn
 - Reinstate support for adding annotations to editable PDFs.
