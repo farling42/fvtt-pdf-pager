@@ -206,16 +206,11 @@ class AnnotationManager {
           // PDFJS, Ink.render() doing `if (this.width) ... setAt <with offset>`
           if (editordata.isCopy) {
             // Undo AnnotationEditor._moveAfterPaste(baseX, baseY)
+            // This doesn't work fully for FREETEXT, since the bounding box for FREETEXT includes the edit box border
+            // but we aren't able to find the correct modifier to the x,y to account for the edit box border
+            // (see FreeTextEditor._internalPadding)
             editor.x -= editor.width;
             editor.y -= editor.height;
-            if (editor.mode == AnnotationEditorType.FREETEXT) {
-              // Also adjust for the margin around the text (the editor box)
-              let [tx, ty] = editor.getInitialTranslation(); // uses FreeTextEditor._internalPadding
-              const [padx, pady] = editor.pageTranslationToScreen(tx, ty);
-              const [pageWidth, pageHeight] = editor.pageDimensions;
-              editor.x += padx / pageWidth / 2;
-              editor.y += padx / pageHeight / 2;
-            }
           }
           if (CONFIG.debug.pdfpager) console.log("adding editor", editor);
           layer.add(editor);
@@ -234,6 +229,7 @@ class AnnotationManager {
     if (CONFIG.debug.pdfpager) console.debug(`endEdit`);
     this.uimanager.unselectAll();
     this.pdfViewer.annotationEditorMode = { mode: AnnotationEditorType.NONE };
+    this.uimanager.updateMode(AnnotationEditorType.NONE);
     // Allow annotationeditormodechanged to possibly update the Document's flags
     this.pdfViewer.pdfPagerMode = NOT_EDITED;
   }
